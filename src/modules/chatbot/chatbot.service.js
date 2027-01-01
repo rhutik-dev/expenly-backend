@@ -13,40 +13,73 @@ const initializeGroq = () => {
   });
 };
 
+// Months follow the calendar in India, matching what the dashboard shows
+const toIndiaDate = (date) => new Date(date.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/**
+ * Summarise the user's expenses for the AI. Totals are calculated here, over
+ * every expense, so the AI reports the same numbers as the dashboard.
+ */
+const buildExpenseContext = async (userId) => {
+  const expenses = await prisma.expense.findMany({
+    where: { userId },
+    select: { title: true, amount: true, expenseDate: true, tag: { select: { name: true } } },
+    orderBy: { expenseDate: "desc" },
+  });
+
+  const today = toIndiaDate(new Date());
+  const thisMonth = today.slice(0, 7);
+
+  const months = new Map([[thisMonth, { total: 0, count: 0, categories: new Map() }]]);
+  for (const expense of expenses) {
+    const key = toIndiaDate(expense.expenseDate).slice(0, 7);
+    if (!months.has(key)) months.set(key, { total: 0, count: 0, categories: new Map() });
+    const month = months.get(key);
+    const amount = Number(expense.amount);
+    const category = expense.tag?.name || "Uncategorized";
+    month.total += amount;
+    month.count += 1;
+    month.categories.set(category, (month.categories.get(category) || 0) + amount);
+  }
+
+  const monthLines = [...months.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .slice(0, 12)
+    .map(([key, { total, count, categories }]) => {
+      const breakdown = [...categories.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, amount]) => `  - ${name}: ${amount.toFixed(2)} (${((amount / total) * 100).toFixed(1)}%)`);
+      const label = key === thisMonth ? `${key} (this month)` : key;
+      return [`${label}: total ${total.toFixed(2)}, ${count} transactions, ${categories.size} categories`, ...breakdown].join("\n");
+    });
+
+  const recentLines = expenses
+    .slice(0, 10)
+    .map((e) => `- ${toIndiaDate(e.expenseDate)} ${e.title}: ${Number(e.amount).toFixed(2)} (${e.tag?.name || "Uncategorized"})`);
+
+  return `Today is ${today}. All amounts are in INR.
+
+Exact spending by month:
+${monthLines.join("\n\n")}
+
+Latest expenses:
+${recentLines.join("\n") || "- none yet"}`;
+};
+
 /**
  * Build messages array (system prompt + expense context + history + user message).
  * Shared between the JSON and streaming endpoints.
  */
 const buildChatMessages = async ({ message, userId, conversationHistory = [] }) => {
-  const userExpenses = await prisma.expense.findMany({
-    where: { userId },
-    include: { tag: true },
-    orderBy: { expenseDate: "desc" },
-    take: 10,
-  });
-
-  let expenseContext = "";
-  if (userExpenses.length > 0) {
-    const totalExpenses = userExpenses.reduce((sum, exp) => sum + parseFloat(exp.amount), 0);
-    const expensesByTag = {};
-    userExpenses.forEach((exp) => {
-      const tagName = exp.tag?.name || "Uncategorized";
-      if (!expensesByTag[tagName]) expensesByTag[tagName] = 0;
-      expensesByTag[tagName] += parseFloat(exp.amount);
-    });
-
-    expenseContext = `\n\nUser's Recent Expenses Context:\n`;
-    expenseContext += `Total recent expenses: ${totalExpenses.toFixed(2)} (${userExpenses[0]?.currency || "INR"})\n`;
-    expenseContext += `Expenses by category:\n`;
-    Object.entries(expensesByTag).forEach(([tag, amount]) => {
-      expenseContext += `- ${tag}: ${amount.toFixed(2)}\n`;
-    });
-  }
+  const expenseContext = await buildExpenseContext(userId);
 
   const systemPrompt = `You are a personal expense tracker assistant. Help users understand their spending, categorize expenses, and provide financial insights.
 You are friendly, helpful, and knowledgeable about personal finance.
 When users ask about their expenses, provide specific insights based on their expense data.
 Keep responses concise and actionable.
+
+The figures below are exact and complete for each month. Quote them as given instead of recalculating.
+Unless the user asks about another period, answer about this month only, and say which month you mean.
 
 IMPORTANT: Format your responses as follows:
 - Use numbered lists for rankings, each item on a new line
