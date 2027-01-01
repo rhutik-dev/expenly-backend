@@ -8,6 +8,7 @@ import {
   updateUserProfile,
   changeUserPassword,
 } from "./user.service.js";
+import { enterAsGuest } from "./guest.service.js";
 
 /**
  * Controller for user registration
@@ -78,6 +79,21 @@ export const signinUserController = async (req, res) => {
 };
 
 /**
+ * Controller for entering the app as the shared guest user (no credentials)
+ */
+export const guestUserController = async (req, res) => {
+  try {
+    const { message, data } = await enterAsGuest();
+    const token = generateToken({ id: data.id, email: data.email, role: data.role, isGuest: true });
+
+    return sendResponse(res, 200, true, message, data, { token });
+  } catch (error) {
+    console.error("Error entering guest mode:", error.message);
+    return sendResponse(res, 500, false, "Guest mode is unavailable right now");
+  }
+};
+
+/**
  * Controller to get user by ID
  * @param {Object} req - Express request object
  * @param {Object} res - Express response object
@@ -85,6 +101,10 @@ export const signinUserController = async (req, res) => {
 export const getUserById = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if (req.user?.id !== id) {
+      return sendResponse(res, 403, false, "You can only view your own profile");
+    }
 
     const user = await getUserByIdService(id);
 

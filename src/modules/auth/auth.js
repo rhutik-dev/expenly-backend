@@ -20,6 +20,16 @@ export const authMiddleware = (req, res, next) => {
 }
 
 /**
+ * Keeps the shared guest account from being changed by whoever is using it
+ */
+export const blockGuest = (req, res, next) => {
+    if (req.user?.isGuest) {
+        return res.status(403).json({ success: false, message: 'Not available in guest mode. Please sign up.' });
+    }
+    next();
+};
+
+/**
  * Role-based access control middleware
  * @param {...string} allowedRoles - Roles permitted to access this route
  * @returns {Function} Express middleware
