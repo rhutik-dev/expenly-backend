@@ -86,7 +86,7 @@ export const sendChatMessage = async ({ message, userId, conversationHistory = [
     const groq = initializeGroq();
 
     const response = await groq.chat.completions.create({
-      model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+      model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
       messages,
       temperature: 0.7,
       max_tokens: 1024,
@@ -130,7 +130,7 @@ export const streamChatMessage = async (
   const groq = initializeGroq();
 
   const stream = await groq.chat.completions.create({
-    model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+    model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
     messages,
     temperature: 0.7,
     max_tokens: 1024,
