@@ -8,6 +8,9 @@ import routes from './routes.js';
 
 const app = express();
 
+// Vercel puts one proxy in front of the app; needed for per-client rate limiting
+app.set('trust proxy', 1);
+
 // Security middleware
 app.use(helmet()); // Add security headers
 
